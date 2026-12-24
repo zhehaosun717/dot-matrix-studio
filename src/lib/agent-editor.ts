@@ -1,6 +1,6 @@
 /**
  * The format AI agents use to read and draw artwork in the editor (through the desktop app's API and
- * the MCP server): rows of palette keys, like the panel's draw_pixels scene.
+ * the MCP server): rows of palette keys, one character per palette entry.
  */
 import { z } from "zod";
 import { medianCutPalette, nearestIndex } from "@/lib/idotmatrix/color-quantizer";

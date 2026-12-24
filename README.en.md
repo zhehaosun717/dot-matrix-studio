@@ -36,32 +36,28 @@ A Windows desktop app for the **iDotMatrix 32×32 Bluetooth LED panel**. No vend
 - 12 motion presets (wave, sweep, radar, breathing, heartbeat, …) and frame sequences; colour, opacity, shape and glow controls.
 - Grids above 13×13 render on a canvas, so 32×32 editing and preview stay smooth.
 
-### Let AI agents show their state
+### Let AI agents help with artwork and status feeds
 
-The app ships an MCP server that any MCP-capable agent can use:
+The app ships an MCP server. It only works on artwork in the editor and reads panel state. **It no longer has tools that push status, moods, text or pixel art straight to the physical panel.** Live task status is pushed by one external feed (for example GpuLcd) over the local HTTP API, so separate sources do not fight over the panel.
 
-| Tool | What it shows |
+| Tool | What it does |
 |---|---|
-| `set_status` | Work status: idle, thinking, working, waiting (needs you), done, error; optional short label (English or Chinese), see below |
-| `set_mood` | Animated pixel face: neutral, happy, excited, love, proud, surprised, confused, sad, angry, sleepy, nervous |
-| `show_text` | A short message (Chinese supported) |
-| `draw_pixels` | 32×32 pixel art from a palette grid, optionally animated |
-| `get_panel_state` | Whether the panel is connected and what it shows |
+| `get_panel_state` | Whether the panel is connected, the current display mode, and the last scene from the external feed |
 | `editor_get_drawing` | Reads the editor's selected artboard (palette grid) and its layers |
 | `editor_draw` | Draws pixel art into the editor as a new layer or artboard, or several frames as a sequence; you keep editing it, and Ctrl+Z undoes it |
 
-So you can ask your agent to "draw an orange cat in the editor" or "add a hat to this smiley": it reads the current picture and draws into it, with no extra API key.
+So you can ask your agent to "draw an orange cat in the editor" or "add a hat to this smiley". It reads the current picture and draws into it, with no extra API key and without interrupting what is on the panel.
 
-When the status changes, a band of light sweeps across the panel (noticeable from across the room), a big badge says what happened (spinner, exclamation mark, check, cross), and then a colourful blob stays: glancing around with dots filling up while working, hopping while it waits for you, smiling when done, shivering on errors, asleep when idle, over a dim moving light in the same colour. Everything is big solid colour with few shades, so it reads at 32×32; give each agent its own colours with `color` and no text label is needed to tell them apart.
+Status scenes (`status`) from an external feed support the animated sweep, badge and blob. The sender supplies the colour with `color`. Without `color`, the built-in fallback colour is used. Sending `{"kind":"off"}` shows solid black on the feed layer.
 
-A hook CLI switches status automatically from agent lifecycle hooks (e.g. prompt submitted → thinking, needs approval → waiting, turn finished → done). A mood the agent chose is held for 12 s before hook updates may replace it.
+External pushes work as a latest-state subscription. A new scene replaces the cached one right away, with no 12 s hold and no cooldown. Whether it appears on the physical panel is decided locally by you. While you mirror the screen, run editor live sync, save a GIF to the panel, clear the panel, show the hardware clock, turn the panel power off or switch off "Agent Display", feed pushes never take over the panel. They only update the cached scene. When you switch back to "Agent Display", the latest scene plays immediately, including night off.
 
 ## Install and use
 
 1. Download the installer from [Releases](https://github.com/zhehaosun717/dot-matrix-studio/releases/latest) and run it. It is unsigned, so Windows SmartScreen may ask: choose "More info → Run anyway".
 2. **Disconnect the iDotMatrix phone app first**: the panel accepts one Bluetooth connection at a time.
 3. Open Dot Matrix Studio; it connects to the panel by itself. Top bar:
-   - **Agent Display**: let AI agents drive the panel;
+   - **Agent Display**: let an external feed such as GpuLcd drive the panel;
    - **Live Sync** / **Mirror Screen**: put the editor or a screen on the panel live;
    - **Save to Panel**: store the current animation on the panel;
    - **Disconnect**.
@@ -87,18 +83,20 @@ Hook CLI examples (for agent lifecycle hooks; always exits 0 within ~1.5 s and n
 ```bash
 node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" status thinking --hook
 node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" status done deploy --hook
-node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" mood happy
-node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" text "构建通过"
+node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" text "构建通过" --hook
+node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" off --hook
 ```
 
-Other programs (say, a tray tool that merges several agents' states) can call the local API directly: read `port` and `token` from `%APPDATA%\Dot Matrix Studio\agent-api.json` and POST a scene as JSON to `http://127.0.0.1:<port>/api/scene?source=hook` with the header `x-matrix-token: <token>`. A response with `data.shown` set to `false` means a scene the agent chose is holding the panel for now; send it again a little later.
+Other programs (for example GpuLcd, a tray tool that merges several agents' states) can call the local API directly. Read `port` and `token` from `%APPDATA%\Dot Matrix Studio\agent-api.json` and POST a scene as JSON to `http://127.0.0.1:<port>/api/scene?source=hook`. When `source` is omitted it defaults to `hook`. Send the header `x-matrix-token: <token>`.
 
 ```json
-{"kind": "status", "status": "working", "label": "Build", "color": "#E8622C"}
-{"kind": "pixels", "frames": [[]], "palette": {}}
+{"kind": "status", "status": "working", "color": "#E8622C"}
+{"kind": "off"}
 ```
 
-`color` is optional and replaces the status picture's and label's own colour (e.g. one colour per agent; without a label the picture fills the panel); sending the scene that is already showing does not replay its intro; the second line is an empty frame that switches the panel dark.
+`color` is optional and sets the colour of the status picture and label (without a label the picture fills the panel). Sending the scene that is already showing does not replay its intro. `{"kind":"off"}` is the explicit dark scene. It is clearer than the older empty pixel frame (`{"kind":"pixels","frames":[[]],"palette":{}}`), which still works.
+
+The response `data.shown` only says the subscription layer accepted the scene (it is normally `true`), not that it is on the physical LEDs. To read what is actually on the panel, call `GET /api/state`. There `scene` is the cached feed scene, while `live` (`"agent"` means the feed is playing), `agentEnabled` and `screenOn` show whether it is really on the LEDs. Callers only need to POST on state changes and occasional keep-alives, with no polling of `/api/state`.
 
 ## How it works
 

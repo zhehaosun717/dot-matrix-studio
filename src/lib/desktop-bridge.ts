@@ -4,7 +4,12 @@ export type DesktopPanelState = {
   deviceName: string | null;
   live: string;
   status: string;
+  /** The latest scene received from the external feed, even while local playback has the panel. */
   scene: unknown;
+  /** Whether external feed scenes may currently be shown on the panel (user can pause or override). */
+  agentEnabled?: boolean;
+  /** Whether the physical LED switchplate is powered on. */
+  screenOn?: boolean;
 };
 
 /** What the Electron preload script exposes as window.matrixDesktop. Absent in a normal browser. */

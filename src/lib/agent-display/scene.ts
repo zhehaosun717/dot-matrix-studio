@@ -49,8 +49,12 @@ export const sceneSchema = z.discriminatedUnion("kind", [
       .max(MAX_FRAMES, `frames must contain at most ${MAX_FRAMES} frames`),
     palette: z.record(z.string().length(1), z.string().regex(/^#?[0-9a-fA-F]{6}$/, "palette colours must be hex like #FF8800")),
     fps: z.number().min(0.5).max(20).optional()
+  }),
+  /** Explicitly dark feed scene (e.g. a night mode): paints black without borrowing empty pixel-art frames. */
+  z.object({
+    kind: z.literal("off")
   })
-], { errorMap: (issue, ctx) => (issue.code === "invalid_union_discriminator" ? { message: "kind must be status, mood, text or pixels" } : { message: ctx.defaultError }) });
+], { errorMap: (issue, ctx) => (issue.code === "invalid_union_discriminator" ? { message: "kind must be status, mood, text, pixels or off" } : { message: ctx.defaultError }) });
 
 export type AgentScene = z.infer<typeof sceneSchema>;
 
@@ -80,6 +84,7 @@ export function sameScene(a: AgentScene | null, b: AgentScene) {
 
 /** Whether frames change over time (static scenes only need to be sent once). */
 export function isAnimated(scene: AgentScene) {
+  if (scene.kind === "off") return false;
   if (scene.kind === "text") return textLayout(scene.text).marquee;
   if (scene.kind === "pixels") return scene.frames.length > 1;
   return true;
@@ -150,6 +155,8 @@ export function renderScene(scene: AgentScene, t: number): Uint8Array {
     case "pixels":
       paintPixels(canvas, scene, time);
       break;
+    case "off":
+      break; // fresh PixelCanvas is all zeroes
   }
   return canvas.rgb;
 }

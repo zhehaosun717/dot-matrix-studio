@@ -36,32 +36,28 @@
 - 12 种动效预设（波浪、扫描、雷达、呼吸、心跳……）和逐帧序列动画；可调颜色、透明度、形状、发光。
 - 32×32 大网格用 canvas 绘制，编辑和预览都很流畅。
 
-### 让 AI agent 用屏幕表达状态
+### 让 AI agent 参与作品与状态订阅
 
-应用自带一个 MCP 服务器，任何支持 MCP 的 agent 都能使用：
+应用自带一个 MCP 服务器。MCP 只负责编辑器里的作品和读取状态，**不再提供直接向物理屏推送状态、心情、文字或像素画的工具**。实时任务状态由外部状态源（例如 GpuLcd）通过本机 HTTP API 统一推送，避免多个来源互相抢屏。
 
 | 工具 | 作用 |
 |---|---|
-| `set_status` | 工作状态：空闲、思考中、工作中、等你确认、完成、出错，可带中英文短标签（见下） |
-| `set_mood` | 动画像素表情：平静、开心、兴奋、喜爱、得意、惊讶、困惑、难过、生气、困倦、紧张 |
-| `show_text` | 显示一段文字（支持中文） |
-| `draw_pixels` | 用调色板网格画 32×32 像素画，可做成动画 |
-| `get_panel_state` | 查询点阵屏是否已连接、正在显示什么 |
+| `get_panel_state` | 查询点阵屏是否已连接、当前显示模式、外部状态源最后推送的场景 |
 | `editor_get_drawing` | 读取编辑器里当前画板的画面（调色板网格）和图层列表 |
 | `editor_draw` | 在编辑器里画像素画：作为新图层、新画板，多帧时生成序列帧动画；画完你可以接着改，也能 Ctrl+Z 撤销 |
 
-所以你可以直接对 agent 说「在编辑器里画一只橘猫」「给这个笑脸加一顶帽子」，它会先读取当前画面再画进去，不需要另外的 API key。
+所以你可以直接对 agent 说「在编辑器里画一只橘猫」「给这个笑脸加一顶帽子」，它会先读取当前画面再画进去，不需要另外的 API key，也不会打断屏幕上正在播放的内容。
 
-状态一变，屏幕先有一道光斜扫过（隔着房间也能注意到），接着弹出一个大徽章说明发生了什么（转圈、感叹号、对勾、叉），然后由一个彩色小团子常驻：工作中左右张望、头顶的点一个个亮起，等你时蹦跳，完成时笑眯眯，出错时打哆嗦，空闲时压扁睡觉，背后是同色的暗光纹理。全部是大块纯色、少色阶，32×32 上也看得清；用 `color` 给每个 agent 一套颜色，就不需要文字标签来区分是谁。
+外部状态源推送的 `status` 场景支持动效：`working`、`waiting`、`done` 等状态会有一道光扫过、弹出徽章，再由小团子常驻。颜色由推送方通过 `color` 字段显式给出；未带 `color` 时才用内置兜底色。发送 `{"kind":"off"}` 可让外部状态层显示纯黑。
 
-另有一个 hook 命令行，可以在 agent 的生命周期事件里自动切换状态（例如：你发消息 → 思考中；需要你确认 → 等待中；回答结束 → 完成）。agent 主动设置的心情会保留 12 秒，不会被 hook 立刻覆盖。
+外部推送是一个「最新状态订阅」：新场景一到就替换内存里的旧场景，没有 12 秒保持或冷却。它是否出现在物理屏上，完全由你在本机的操作决定。你在投屏、编辑器实时同步、存 GIF 到屏幕、清空屏幕、显示硬件时钟、关闭屏幕电源或关掉「Agent 显示」时，外部推送绝不抢屏，只更新内存里的最新场景。等你切回「Agent 显示」时，会立即显示这个最新场景（包括夜间熄灯）。
 
 ## 安装与使用
 
 1. 从 [Releases](https://github.com/zhehaosun717/dot-matrix-studio/releases/latest) 下载安装包并运行。安装包没有代码签名，Windows SmartScreen 可能提示，选「更多信息 → 仍要运行」。
 2. **先断开手机上的 iDotMatrix App**：点阵屏同一时间只接受一个蓝牙连接。
 3. 打开 Dot Matrix Studio，它会自动连接点阵屏。顶栏按钮：
-   - **Agent 显示**：允许 AI agent 控制屏幕；
+   - **Agent 显示**：允许外部状态源（如 GpuLcd）驱动屏幕；
    - **实时同步** / **投屏**：编辑器画面或屏幕画面实时上屏；
    - **存到屏幕**：把当前动画存进点阵屏；
    - **断开**。
@@ -87,18 +83,20 @@ Hook 命令行示例（适合在 agent 的生命周期 hook 里调用；它总�
 ```bash
 node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" status thinking --hook
 node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" status done 部署 --hook
-node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" mood happy
-node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" text "构建通过"
+node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" text "构建通过" --hook
+node "%APPDATA%\Dot Matrix Studio\mcp\cli.cjs" off --hook
 ```
 
-其他程序（比如自己汇总多个 agent 状态的托盘工具）也可以直接调用本机 API：从 `%APPDATA%\Dot Matrix Studio\agent-api.json` 读出 `port` 和 `token`，把场景 JSON POST 到 `http://127.0.0.1:<port>/api/scene?source=hook`，请求头带 `x-matrix-token: <token>`。返回的 `data.shown` 为 `false` 表示场景被 agent 主动设置的画面暂时挡住，稍后重发即可。
+其他程序（比如 GpuLcd 这类汇总多个 agent 状态的托盘工具）可以直接调用本机 API：从 `%APPDATA%\Dot Matrix Studio\agent-api.json` 读出 `port` 和 `token`，把场景 JSON POST 到 `http://127.0.0.1:<port>/api/scene?source=hook`（不带 `source` 时默认就是 `hook`），请求头带 `x-matrix-token: <token>`。
 
 ```json
-{"kind": "status", "status": "working", "label": "Build", "color": "#E8622C"}
-{"kind": "pixels", "frames": [[]], "palette": {}}
+{"kind": "status", "status": "working", "color": "#E8622C"}
+{"kind": "off"}
 ```
 
-`color` 可选，用来替换状态画面和标签的默认颜色（比如每个 agent 用自己的颜色，不带标签时画面占满整屏）；同一个场景重复发送不会重播开场动画；第二行是一个空帧，用来把屏幕熄灭。
+`color` 可选，用来指定状态画面和标签的颜色（不带标签时画面占满整屏）；同一个场景重复发送不会重播开场动画。`{"kind":"off"}` 是显式的熄灯场景，语义比早期的空像素帧（`{"kind":"pixels","frames":[[]],"palette":{}}`，仍兼容）更清楚。
+
+返回的 `data.shown` 表示场景已被订阅层接收（默认恒为 `true`），不保证正在物理屏上播放。要知道物理屏的实际状态，请读 `GET /api/state`：`scene` 是订阅层缓存的最新场景，`live`（`"agent"` 表示正在播放订阅层）、`agentEnabled` 和 `screenOn` 才反映它当前是否真正上屏。调用方只需在状态变化或定时保活时 POST，不需要轮询 `/api/state` 来纠正画面。
 
 ## 工作原理
 

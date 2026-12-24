@@ -13,7 +13,7 @@ require.extensions['.ts'] = (mod, filename) => mod._compile(ts.transpileModule(f
 const {pickPanel} = require('../desktop/src/device-chooser.ts');
 const {createApiServer, MAX_BODY_BYTES} = require('../desktop/src/api-server.ts');
 const {writeApiInfo, readApiInfo, API_INFO_FILE} = require('../desktop/src/api-info.ts');
-const {acceptScene, AGENT_HOLD_MS} = require('../desktop/src/scene-priority.ts');
+const {acceptScene} = require('../desktop/src/scene-priority.ts');
 
 function request(port, {method = 'GET', path: urlPath = '/', headers = {}, body} = {}) {
   return new Promise((resolvePromise, reject) => {
@@ -40,16 +40,13 @@ async function main() {
   assert.equal(pickPanel(devices, 'zz'), 'b', 'a stale remembered id falls back to any panel');
   assert.equal(pickPanel([{deviceId: 'a', deviceName: 'Mi Band'}], null), null, 'no panel yet');
 
-  // ------------------------------------------------------------ hook vs agent priority
+  // ------------------------------------------------------------ subscription feed acceptance (no timed hold)
   const thinking = {kind: 'status', status: 'thinking'}, done = {kind: 'status', status: 'done'};
-  const waiting = {kind: 'status', status: 'waiting'}, working = {kind: 'status', status: 'working'};
-  assert.equal(acceptScene('agent', done, 1000, 0), true, 'agents always show');
-  assert.equal(acceptScene('hook', done, 0, 50_000), true, 'hooks show when no agent scene is recent');
-  assert.equal(acceptScene('hook', done, 10_000, 15_000), false, 'a fresh agent mood is not overwritten by the Stop hook');
-  assert.equal(acceptScene('hook', working, 10_000, 15_000), false, 'nor by tool-use hooks');
-  assert.equal(acceptScene('hook', done, 10_000, 10_000 + AGENT_HOLD_MS + 1), true, 'hooks resume after the hold');
-  assert.equal(acceptScene('hook', thinking, 10_000, 11_000), true, 'a new prompt always shows');
-  assert.equal(acceptScene('hook', waiting, 10_000, 11_000), true, 'needing the user always shows');
+  assert.equal(acceptScene('hook', done), true, 'feed scenes are always accepted');
+  assert.equal(acceptScene('agent', done), true, 'manual API scenes are accepted');
+  assert.equal(acceptScene('hook', {kind: 'off'}), true, 'off is never blocked by a hold');
+  assert.equal(acceptScene('agent', thinking), true, 'back-to-back scenes have no cooldown');
+  assert.equal(acceptScene('boss', thinking), false, 'unknown sources rejected by policy helper');
 
   // ------------------------------------------------------------ API server
   const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dmd-static-'));
@@ -81,11 +78,15 @@ async function main() {
   assert.equal(state.status, 200);
   assert.deepEqual(JSON.parse(state.text), {success: true, data: {connected: true, deviceName: 'IDM-0384DA', live: 'agent'}, error: null});
 
-  const ok = await request(port, {method: 'POST', path: '/api/scene', headers: auth, body: {kind: 'mood', mood: 'happy'}});
+  const ok = await request(port, {method: 'POST', path: '/api/scene', headers: auth, body: {kind: 'status', status: 'working', color: '#00C8F0'}});
   assert.equal(ok.status, 200);
-  assert.deepEqual(scenes, [{kind: 'mood', mood: 'happy', source: 'agent'}], 'validated scene forwarded as an agent scene');
-  await request(port, {method: 'POST', path: '/api/scene?source=hook', headers: auth, body: {kind: 'status', status: 'done'}});
-  assert.equal(scenes[1].source, 'hook', 'hooks identify themselves');
+  assert.deepEqual(scenes, [{kind: 'status', status: 'working', color: '#00C8F0', source: 'hook'}], 'default source is the background feed hook');
+  await request(port, {method: 'POST', path: '/api/scene?source=agent', headers: auth, body: {kind: 'status', status: 'done'}});
+  assert.equal(scenes[1].source, 'agent', 'explicit legacy agent source still accepted');
+  const offReply = await request(port, {method: 'POST', path: '/api/scene?source=hook', headers: auth, body: {kind: 'off'}});
+  assert.equal(offReply.status, 200, 'explicit off scene accepted by API');
+  assert.equal(JSON.parse(offReply.text).data.shown, true, 'off scene accepted (shown:true)');
+  assert.equal(scenes[2].kind, 'off', 'off forwarded to renderer');
   assert.equal((await request(port, {method: 'POST', path: '/api/scene?source=boss', headers: auth, body: {kind: 'status', status: 'done'}})).status, 400, 'unknown source rejected');
   scenes.length = 1;
   const bad = await request(port, {method: 'POST', path: '/api/scene', headers: auth, body: {kind: 'mood', mood: 'ecstatic'}});

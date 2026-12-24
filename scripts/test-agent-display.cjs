@@ -79,6 +79,11 @@ assert(!sameScene(null, shown), 'nothing shown yet');
 const blank = parseScene({kind: 'pixels', frames: [[]], palette: {}});
 assert.equal(lit(renderScene(blank, 0)), 0, 'empty frame is all black');
 assert(!isAnimated(blank), 'a blank panel is sent once');
+const offScene = parseScene({kind: 'off'});
+assert.equal(lit(renderScene(offScene, 0)), 0, 'explicit off scene is all black');
+assert.equal(lit(renderScene(offScene, 5000)), 0, 'explicit off scene stays black');
+assert(!isAnimated(offScene), 'explicit off scene is static');
+assert.throws(() => parseScene({kind: 'night'}), /kind must be status, mood, text, pixels or off/, 'kind error names off');
 
 // Text: short text is static and centred, long text scrolls.
 assert.deepEqual(wrapText('hello there agent friend', 8), ['hello', 'there', 'agent', 'friend']);

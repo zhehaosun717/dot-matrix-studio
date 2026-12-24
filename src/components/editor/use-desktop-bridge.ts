@@ -40,7 +40,9 @@ export function useDesktopBridge() {
       deviceName: state.link?.name ?? null,
       live: state.live,
       status: state.status.kind,
-      scene: state.agentScene
+      scene: state.agentScene,
+      agentEnabled: state.agentEnabled,
+      screenOn: state.screenOn
     });
     report();
     const unsubscribe = store.subscribe((state, previous) => {
