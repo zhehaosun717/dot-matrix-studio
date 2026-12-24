@@ -11,7 +11,7 @@ require.extensions['.ts'] = (mod, filename) => mod._compile(ts.transpileModule(f
 const {MOODS} = require('../src/lib/agent-display/face.ts');
 const {STATUSES} = require('../src/lib/agent-display/status-icons.ts');
 const {wrapText, measureText} = require('../src/lib/agent-display/font.ts');
-const {renderScene, parseScene, isAnimated, sameScene} = require('../src/lib/agent-display/scene.ts');
+const {renderScene, parseScene, isAnimated, sameScene, shouldRestartPanelScene} = require('../src/lib/agent-display/scene.ts');
 
 const N = 32 * 32;
 const lit = rgb => { let n = 0; for (let i = 0; i < N; i++) if (rgb[i * 3] || rgb[i * 3 + 1] || rgb[i * 3 + 2]) n++; return n; };
@@ -73,6 +73,10 @@ assert([...Array(32).keys()].every(x => pixel(labelledBlob, x, 26).every(v => v 
 const shown = parseScene({kind: 'status', status: 'working', color: '#D97757'});
 assert(sameScene(shown, parseScene({kind: 'status', status: 'working', color: '#D97757'})), 'same scene');
 assert(!sameScene(shown, parseScene({kind: 'status', status: 'working', color: '#3C82FF'})), 'another colour is a new scene');
+assert.equal(shouldRestartPanelScene(null, shown, 'off'), true, 'first scene starts playback');
+assert.equal(shouldRestartPanelScene(shown, shown, 'agent'), false, 'identical heartbeat while live must NOT restart the stream');
+assert.equal(shouldRestartPanelScene(shown, parseScene({kind: 'status', status: 'working', color: '#3C82FF'}), 'agent'), true, 'changed scene restarts playback');
+assert.equal(shouldRestartPanelScene(shown, shown, 'off'), true, 'same scene when not live re-enters playback');
 assert(!sameScene(null, shown), 'nothing shown yet');
 
 // An empty pixel frame blanks the panel (used to switch it off), once.

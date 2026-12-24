@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { AgentScene, isAnimated, renderScene, sameScene } from "@/lib/agent-display/scene";
+import { AgentScene, isAnimated, renderScene, sameScene, shouldRestartPanelScene } from "@/lib/agent-display/scene";
 import { MATRIX_SIZE } from "@/lib/idotmatrix/constants";
 import { FrameSource, LiveFrameStream } from "@/lib/idotmatrix/live-stream";
 import { MatrixLink } from "@/lib/idotmatrix/matrix-link";
@@ -437,7 +437,9 @@ export const useMatrixStore = create<MatrixState>((set, get) => {
     },
 
     showAgentScene: (scene) => {
-      // The same scene again (e.g. a tray tool re-syncing) keeps its clock, so its intro does not replay.
+      // Identical keep-alive while already live on the panel: leave the running stream alone (no BLE resend/flicker).
+      if (!shouldRestartPanelScene(get().agentScene, scene, get().live)) return;
+      // The same scene again after another mode kept the panel keeps its clock, so its intro does not replay.
       if (!sameScene(get().agentScene, scene)) agentSince = Date.now();
       set({ agentScene: scene });
       // Your own live sync or mirroring keeps the panel; the scene shows once you stop them.

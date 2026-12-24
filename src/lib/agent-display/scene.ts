@@ -82,6 +82,17 @@ export function sameScene(a: AgentScene | null, b: AgentScene) {
   return a !== null && JSON.stringify(a) === JSON.stringify(b);
 }
 
+/**
+ * Whether an incoming feed scene needs playAgent() to (re)start playback on the panel.
+ * Identical keep-alive scenes while the feed already owns the panel must not reset the live stream
+ * (which would re-upload frames or restart the animation loop every heartbeat). When another local
+ * mode is live (mirror, editor), this still returns true so existing local gates decide; they never
+ * hand the panel back to the feed.
+ */
+export function shouldRestartPanelScene(current: AgentScene | null, next: AgentScene, live: string) {
+  return !(live === "agent" && sameScene(current, next));
+}
+
 /** Whether frames change over time (static scenes only need to be sent once). */
 export function isAnimated(scene: AgentScene) {
   if (scene.kind === "off") return false;
