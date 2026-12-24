@@ -41,8 +41,9 @@ async function main() {
   const {server, received} = await startFakeApp(dataDir);
   const client = new PanelClient({dataDir, launch: false, timeoutMs: 2000});
   assert.deepEqual(await client.sendScene({kind: 'mood', mood: 'happy'}), {ok: true, shown: true});
-  assert.deepEqual(received[0], {scene: {kind: 'mood', mood: 'happy'}, source: 'agent'});
-  assert.deepEqual(await client.sendScene({kind: 'status', status: 'working'}, 'hook'), {ok: true, shown: false}, 'held hook scenes report shown:false');
+  assert.deepEqual(received[0], {scene: {kind: 'mood', mood: 'happy'}, source: 'hook'});
+  assert.deepEqual(await client.sendScene({kind: 'status', status: 'working'}, 'hook'), {ok: true, shown: false}, 'client surfaces shown:false from server');
+  assert.deepEqual(await client.sendScene({kind: 'off'}, 'hook'), {ok: true, shown: true}, 'PanelClient can send explicit off');
   const invalid = await client.sendScene({kind: 'mood', mood: 'meh'});
   assert.equal(invalid.ok, false);
   assert.match(invalid.error, /mood must be one of/, 'validation errors reach the agent');
@@ -73,16 +74,21 @@ async function main() {
   await Promise.all([mcp.connect(serverTransport), mcpClient.connect(clientTransport)]);
 
   const tools = (await mcpClient.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(tools, ['draw_pixels', 'editor_draw', 'editor_get_drawing', 'get_panel_state', 'set_mood', 'set_status', 'show_text']);
-  const moodTool = (await mcpClient.listTools()).tools.find(t => t.name === 'set_mood');
-  assert.deepEqual(moodTool.inputSchema.properties.mood.enum.slice(0, 3), ['neutral', 'happy', 'excited'], 'mood enum is advertised');
+  assert.deepEqual(tools, ['editor_draw', 'editor_get_drawing', 'get_panel_state'], 'only editor and read-only tools remain');
 
   const call = (name, args) => mcpClient.callTool({name, arguments: args});
-  assert(!(await call('set_status', {status: 'working', label: 'tests'})).isError);
-  assert(!(await call('set_mood', {mood: 'proud'})).isError);
-  assert(!(await call('show_text', {text: 'BUILD OK', color: '#00FF00'})).isError);
-  assert(!(await call('draw_pixels', {frames: [['rr', 'rr']], palette: {r: '#FF0000'}})).isError);
-  assert.deepEqual(fake.received.map(r => r.scene.kind), ['status', 'mood', 'text', 'pixels']);
+  // Removed panel-push tools must neither be callable nor push a scene to the panel.
+  for (const [name, args] of [
+    ['set_status', {status: 'working'}],
+    ['set_mood', {mood: 'proud'}],
+    ['show_text', {text: 'BUILD OK'}],
+    ['draw_pixels', {frames: [['rr']], palette: {r: '#FF0000'}}]
+  ]) {
+    let failed = false;
+    try { failed = Boolean((await call(name, args)).isError); } catch { failed = true; }
+    assert(failed, `${name} must be rejected`);
+  }
+  assert.equal(fake.received.filter(r => r.scene).length, 0, 'MCP never pushes a scene to the physical panel');
   assert(fake.received.every(r => r.source === 'agent'));
   const read = await call('editor_get_drawing', {});
   assert(!read.isError);
@@ -90,19 +96,18 @@ async function main() {
   const drew = await call('editor_draw', {frames: [['rr', 'rr']], palette: {r: '#FF0000'}, name: 'cat', target: 'artboard'});
   assert(!drew.isError);
   assert.match(drew.content[0].text, /editor/);
-  const editorCalls = fake.received.splice(4).map(r => r.editor);
+  const editorCalls = fake.received.splice(0).map(r => r.editor);
   assert.deepEqual(editorCalls.map(r => r.action), ['get-drawing', 'draw']);
   assert.equal(editorCalls[1].payload.target, 'artboard');
   assert((await call('editor_draw', {frames: [['r'.repeat(33)]], palette: {r: '#FF0000'}})).isError, 'oversized art is an error result');
   const state = await call('get_panel_state', {});
   assert.match(state.content[0].text, /IDM-TEST/);
-  const rejected = await call('draw_pixels', {frames: [['x'.repeat(40)]], palette: {}});
-  assert(rejected.isError, 'invalid art is an MCP error result, not a crash');
+
   await mcpClient.close();
   fake.server.close();
 
   for (const dir of [dataDir, launchDir, mcpDir]) fs.rmSync(dir, {recursive: true, force: true});
-  console.log('PASS: mcp — client discovery/auth/errors/launch-on-demand, 7 tools end to end over MCP.');
+  console.log('PASS: mcp — client discovery/auth/errors/launch-on-demand, 3 non-panel tools end to end over MCP, panel-push tools removed.');
 }
 
 main().catch(error => { console.error(error); process.exit(1); });

@@ -4,7 +4,8 @@ const USAGE = `Usage:
   dot-matrix status <idle|thinking|working|waiting|done|error> [label]
   dot-matrix mood <neutral|happy|excited|love|proud|surprised|confused|sad|angry|sleepy|nervous>
   dot-matrix text <message>
-Add --hook when called from an agent lifecycle hook (lower priority, never starts the app).`;
+  dot-matrix off
+Add --hook when called from an agent lifecycle hook (never starts the app).`;
 
 /** Hooks must never slow down or break the agent, so this always exits 0 within ~1.5 s. */
 const HOOK_TIMEOUT_MS = 1500;
@@ -14,6 +15,7 @@ function toScene(args: string[]): unknown {
   if (command === "status") return { kind: "status", status: value, ...(rest.length ? { label: rest.join(" ") } : {}) };
   if (command === "mood") return { kind: "mood", mood: value };
   if (command === "text") return { kind: "text", text: [value, ...rest].join(" ") };
+  if (command === "off") return { kind: "off" };
   return null;
 }
 

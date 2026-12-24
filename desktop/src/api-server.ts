@@ -25,7 +25,7 @@ export type ApiServerOptions = {
   token: string;
   /** The statically exported editor. */
   staticDir: string;
-  /** Returns false when the scene was valid but not shown (e.g. a hook during an agent's hold). */
+  /** Returns false when the scene was not accepted. Default handler accepts every valid feed scene; physical visibility is in getState. */
   onScene: (scene: AgentScene, source: SceneSource) => boolean | void;
   getState: () => unknown;
   /** Asks the editor window to read or draw artwork; rejects when the editor cannot answer. */
@@ -115,7 +115,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   if (url.pathname.startsWith("/api/editor/")) return handleEditor(req, res, url, options);
   if (req.method === "GET" && url.pathname === "/api/state") return send(res, 200, { success: true, data: options.getState(), error: null });
   if (req.method === "POST" && url.pathname === "/api/scene") {
-    const source = (url.searchParams.get("source") ?? "agent") as SceneSource;
+    const source = (url.searchParams.get("source") ?? "hook") as SceneSource;
     if (!SCENE_SOURCES.includes(source)) return fail(res, 400, "source must be agent or hook");
     let raw: string;
     try {

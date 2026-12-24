@@ -53,7 +53,7 @@ export class PanelClient {
     };
   }
 
-  async sendScene(scene: unknown, source: SceneSource = "agent"): Promise<SendResult> {
+  async sendScene(scene: unknown, source: SceneSource = "hook"): Promise<SendResult> {
     const result = await this.call("POST", `/api/scene?source=${source}`, scene);
     if (!result.ok) return result;
     const data = result.data as { shown?: boolean } | null;

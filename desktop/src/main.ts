@@ -34,7 +34,6 @@ let pendingScene: AgentScene | null = null;
 let reconnectTimer: NodeJS.Timeout | null = null;
 let panelState: DesktopPanelState = { connected: false, deviceName: null, live: "off", status: "idle", scene: null };
 let settings: DesktopSettings;
-let lastAgentSceneAt = 0;
 
 const dataDir = () => app.getPath("userData");
 const agentToolsDir = () => (app.isPackaged ? path.join(process.resourcesPath, "mcp") : path.join(__dirname, "..", "..", "mcp", "dist"));
@@ -52,10 +51,9 @@ function installAgentTools() {
   }
 }
 
-function sendScene(scene: AgentScene, source: SceneSource = "agent") {
-  const now = Date.now();
-  if (!acceptScene(source, scene, lastAgentSceneAt, now)) return false;
-  if (source === "agent") lastAgentSceneAt = now;
+function sendScene(scene: AgentScene, source: SceneSource = "hook") {
+  if (!acceptScene(source, scene)) return false;
+  // Latest feed scene wins while the renderer is starting; the renderer keeps the newest one in agentScene.
   if (window && rendererReady) window.webContents.send("matrix:scene", scene);
   else pendingScene = scene;
   return true;
